@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Feliz Navidad Perla y Ana</title>
+<meta name="claude:search" content="Tarjeta de Navidad interactiva en pixel art. Se abre con un toque sobre un sobre cerrado: sale un árbol de Navidad con luces que parpadean, aparece la felicitación y estallan fuegos artificiales detrás de los nombres. Suena Jingle Bells en 8 bits, con botón para silenciarla. Cielo nocturno color vino, nieve, pueblo y regalos. Christmas card, greeting card, pixel art, fireworks.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#2b0d24;color:#fff6dc;overflow:hidden;font:16px/1.5 system-ui,sans-serif}
+canvas{position:fixed;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges;image-rendering:pixelated}
+[hidden]{display:none!important}
+#abrir{position:fixed;inset:0;width:100%;height:100%;border:0;padding:0;background:none;color:transparent;font:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#musica{position:fixed;right:14px;bottom:14px;width:48px;height:48px;padding:8px;border:0;background:#7c2439;color:#fff6dc;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 -4px #2a0a18,0 4px #2a0a18,-4px 0 #2a0a18,4px 0 #2a0a18,inset -4px -4px #5d1833}
+#musica:hover{background:#9c3a43}
+#musica svg{display:block;width:32px;height:32px;fill:currentColor;shape-rendering:crispEdges}
+#musica .no,#musica[aria-pressed=true] .si{display:none}
+#musica[aria-pressed=true] .no{display:inline}
+button:focus{outline:0}
+button:focus-visible{outline:4px solid #ffd45c;outline-offset:-8px}
+.lee{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<div class="lee" aria-live="polite"><h1 hidden>Feliz Navidad, Perla y Ana</h1></div>
+<button id="abrir" type="button">Dale un toque para abrir la carta</button>
+<button id="musica" type="button" aria-label="Silenciar la música" aria-pressed="false" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6h3v4H2zM5 5h1v6H5zM6 4h1v8H6zM7 3h1v10H7z"/><path class="si" d="M10 6h1v4h-1zM12 4h1v8h-1z"/><path class="no" d="M10 5h1v1h-1zM14 5h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1zM12 7h1v2h-1zM11 9h1v1h-1zM13 9h1v1h-1zM10 10h1v1h-1zM14 10h1v1h-1z"/></svg></button>
+<script>
+{
+const cv = document.querySelector('canvas'), g = cv.getContext('2d');
+const btn = document.querySelector('#abrir'), h1 = document.querySelector('h1');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- utilidades ----------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const seg = (t, a, b) => cl((t - a) / (b - a));
+const easeOut = t => 1 - (1 - t) ** 3;
+const easeIO = t => t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+const easeBack = t => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2;
+const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const bay = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + .5) / 16;
+const layer = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const px = (c, x, y, col, w = 1, h = 1) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
+const sprite = (c, rows, pal, x, y, s = 1) => rows.forEach((r, j) => [...r].forEach((k, i) => pal[k] && px(c, x + i * s, y + j * s, pal[k], s, s)));
+
+// Contorno de un píxel alrededor de lo dibujado
+function outline(c, col) {
+  const x = c.getContext('2d'), { width: w, height: h } = c, d = x.getImageData(0, 0, w, h).data;
+  const on = (i, j) => i >= 0 && j >= 0 && i < w && j < h && d[(j * w + i) * 4 + 3] > 0;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++)
+    if (!on(i, j) && (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1))) px(x, i, j, col);
+}
+
+// ---------- letras ----------
+const FONT = {
+  A: '01110 10001 10001 11111 10001 10001 10001', C: '01111 10000 10000 10000 10000 10000 01111',
+  D: '11110 10001 10001 10001 10001 10001 11110', E: '11111 10000 10000 11110 10000 10000 11111',
+  F: '11111 10000 10000 11110 10000 10000 10000', I: '111 010 010 010 010 010 111',
+  L: '10000 10000 10000 10000 10000 10000 11111', N: '10001 11001 11101 10111 10011 10001 10001',
+  O: '01110 10001 10001 10001 10001 10001 01110', P: '11110 10001 10001 11110 10000 10000 10000',
+  Q: '01110 10001 10001 10001 10101 10010 01101', R: '11110 10001 10001 11110 10100 10010 10001',
+  T: '11111 00100 00100 00100 00100 00100 00100', U: '10001 10001 10001 10001 10001 10001 01110',
+  V: '10001 10001 10001 10001 10001 01010 00100', Y: '10001 10001 01010 00100 00100 00100 00100',
+  Z: '11111 00001 00010 00100 01000 10000 11111'
+};
+// Ampliar rellenando solo los escalones en diagonal: las esquinas rectas (D, E, L) siguen rectas
+function up(m, n) {
+  const at = (i, j) => (m[j] || [])[i] || 0, h = m.length, w = m[0].length;
+  const o = Array.from({ length: h * n }, () => Array(w * n).fill(0));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const E = at(i, j), B = at(i, j - 1), D = at(i - 1, j), F = at(i + 1, j), H = at(i, j + 1);
+    const b = Array(n * n).fill(E);
+    if (!E) {
+      if (D && B && !at(i - 1, j - 1)) b[0] = 1;
+      if (B && F && !at(i + 1, j - 1)) b[n - 1] = 1;
+      if (D && H && !at(i - 1, j + 1)) b[n * (n - 1)] = 1;
+      if (H && F && !at(i + 1, j + 1)) b[n * n - 1] = 1;
+    }
+    b.forEach((v, k) => { o[j * n + (k / n | 0)][i * n + k % n] = v; });
+  }
+  return o;
+}
+function glyph(ch, s, pal, edge) {
+  let m = FONT[ch].split(' ').map(r => [...r].map(Number));
+  if (s === 4) m = up(up(m, 2), 2); else if (s > 1) m = up(m, s);
+  const h = m.length, w = m[0].length, [c, x] = layer(w + 4, h + 5);
+  if (edge) m.forEach((r, j) => r.forEach((v, i) => v && px(x, i + 2, j + 3, edge, 1, 2)));
+  m.forEach((r, j) => r.forEach((v, i) => v && px(x, i + 2, j + 2, pal[Math.min(pal.length - 1, j / h * pal.length | 0)])));
+  if (edge) outline(c, edge);
+  return c;
+}
+const widthOf = (txt, s) => [...txt].reduce((a, ch) => a + (ch === ' ' ? 3 : FONT[ch].indexOf(' ')) + 1, -1) * s;
+function line(txt, s, y, pal, edge, delay = 0, gap = 0) {
+  let x = Math.round((W - widthOf(txt, s)) / 2); const out = [];
+  for (const ch of txt) {
+    if (ch !== ' ') out.push({ c: glyph(ch, s, pal, edge), x: x - 2, y: y - 2, d: delay += gap });
+    x += ((ch === ' ' ? 3 : FONT[ch].indexOf(' ')) + 1) * s;
+  }
+  return out;
+}
+
+// ---------- árbol ----------
+const GREEN = ['#08251f', '#0e3b2e', '#17573a', '#2a7d45', '#55a84e', '#9ad46a'];
+const LIGHT = [['#fffbe0', '#ffc94a', '#6b4a22'], ['#ffd9d2', '#ff3b4e', '#6b1a2a'], ['#ecfdff', '#4fc3e8', '#1f4a5c'], ['#fff0f8', '#ff7ac0', '#66284e']];
+const BALL = [['#ff9a8c', '#e0273d', '#8c1230'], ['#fff0b0', '#f0b030', '#a8641c'], ['#ffffff', '#ecd9e6', '#a98bab']];
+
+function makeTree(T) {
+  const big = T > 70, n = big ? 6 : 4, HW = Math.round(T * .4), cx = HW + 3;
+  const trunk = Math.round(T * .08) + 2, tw = Math.max(1, Math.round(T * .05));
+  const [c, x] = layer(HW * 2 + 7, T + trunk + 2), lights = [];
+  for (let i = -tw; i <= tw; i++) px(x, cx + i, T - 8, i < -tw / 3 ? '#8a4b32' : i < tw / 3 ? '#6b3328' : '#47202a', 1, trunk + 8);
+  for (let i = n - 1; i >= 0; i--) {
+    const y0 = i ? T * i / n - T * .07 : 1, y1 = T * (i + 1) / n;
+    const hb = HW * (.2 + .8 * (i + 1) / n), ht = i ? hb * .3 : 0, arc = hb * .16;
+    const half = t => ht + (hb - ht) * Math.min(1, t);
+    for (let y = Math.floor(y0); y <= y1; y++) {
+      const t = (y - y0) / (y1 - y0), hw = half(t);
+      for (let dx = -Math.floor(hw); dx <= hw; dx++) {
+        const end = y1 - arc * (dx / hb) ** 2 - Math.abs((dx + i * 3 + 700) % 7 - 3) * (big ? .9 : .5);
+        if (y > end) continue;
+        let s = .5 - .34 * dx / (hw || 1) + .22 * t - (i && t < .42 ? (.42 - t) * 1.5 : 0) + (hash(dx, y) - .5) * .24;
+        if (end - y < 1.3) s += .16;
+        let col = GREEN[cl(Math.floor(s * 5 + bay(dx, y) - .1), 0, 5)];
+        if (big && Math.abs(dx) > hw - 2.4 && t > .5 && hash(dx + 9, y) < .62) col = dx < 0 ? '#fbf1f6' : '#cdb2cc';
+        px(x, cx + dx, y, col);
+      }
+    }
+    // guirnalda, luces y bolas de este piso
+    const tg = .62, hg = half(tg) - 3, yg = y0 + (y1 - y0) * tg - arc * .5, step = Math.max(4, Math.round(T / 16));
+    for (let dx = -Math.floor(hg); dx <= hg; dx++) {
+      const y = yg + (1 - (dx / hg) ** 2) * arc;
+      if (big) px(x, cx + dx, y, dx & 1 ? '#f2bd4a' : '#a86a24');
+      if ((dx + 700 + i * 2) % step === 0) lights.push({ x: cx + dx, y: Math.round(y), c: (dx + 700 + i) / step % 4 | 0, p: hash(dx, i) * 4 });
+    }
+    if (big && i) for (let k = -3; k <= 3; k++) {
+      const dx = k * 17 + (i % 2 ? 8 : 0), y = y1 - arc * (dx / hb) ** 2 - 5;
+      if (Math.abs(dx) > hb * .84) continue;
+      const [a, b, d] = BALL[(k + i + 6) % 3];
+      px(x, cx + dx - 1, y - 2, b, 3, 5); px(x, cx + dx - 2, y - 1, b, 5, 3);
+      px(x, cx + dx, y + 2, d, 2); px(x, cx + dx + 2, y, d, 1, 2); px(x, cx + dx + 1, y + 1, d);
+      px(x, cx + dx - 1, y - 1, a); px(x, cx + dx, y - 3, '#f2bd4a');
+    }
+  }
+  outline(c, '#1a0716');
+  return { c, T, cx, big, lights };
+}
+function makeStar(R) {
+  const [c, x] = layer(R * 2 + 5, R * 2 + 5), o = R + 2, v = [];
+  for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? R * .46 : R + .4; v.push([Math.cos(a) * r, Math.sin(a) * r]); }
+  for (let y = -R; y <= R; y++) for (let i = -R; i <= R; i++) {
+    let inside = false;
+    for (let a = 0, b = 9; a < 10; b = a++) if (v[a][1] > y !== v[b][1] > y && i < (v[b][0] - v[a][0]) * (y - v[a][1]) / (v[b][1] - v[a][1]) + v[a][0]) inside = !inside;
+    if (inside) px(x, o + i, o + y, i + y < -R * .3 ? '#fffbe0' : i + y < R * .45 ? '#ffd84f' : '#eb9a2c');
+  }
+  outline(c, '#5a1f1c');
+  return { c, R, o };
+}
+function drawTree(tr, st, X, Y, lit, starOn) {
+  X = Math.round(X) - tr.cx; Y = Math.round(Y);
+  g.drawImage(tr.c, X, Y);
+  for (const l of tr.lights) {
+    const on = lit >= 1 - l.y / tr.T && Math.floor(time * 2.4 + l.p) % 4 > 0, [a, b, d] = LIGHT[l.c], x = X + l.x, y = Y + l.y;
+    if (!tr.big) { px(g, x, y, on ? b : d); if (on) px(g, x, y - 1, a); }
+    else if (on) { px(g, x - 1, y, b, 4, 2); px(g, x, y - 1, b, 2, 4); px(g, x, y, a, 2, 2); }
+    else px(g, x, y, d, 2, 2);
+  }
+  const sx = X + tr.cx, sy = Y - Math.round(st.R * .55);
+  if (starOn && st.R > 4) {
+    const k = Math.floor(time * 3) % 2 * 2, r = st.R + 3 + k;
+    for (let i = st.R + 2; i < r + 2; i++) for (const [a, b] of [[1, 0], [-1, 0], [0, -1], [.7, -.7], [-.7, -.7], [.7, .7], [-.7, .7]]) px(g, sx + a * i, sy + b * i, '#ffe9a0');
+  }
+  g.drawImage(st.c, sx - st.o, sy - st.o);
+}
+
+// ---------- mano ----------
+const HAND = [
+  '....XX.........', '...XooX........', '...XooX........', '...XooX........', '...XooX........',
+  '...XooXXX......', '...XooXooXXX...', '...XooXooXooXX.', '.XXXooXooXooXoX', 'XooXooooooooXoX',
+  'XooXooooooooosX', '.XooooooooooosX', '..XoooooooooosX', '...XoooooooosX.', '...XoooooooosX.',
+  '..XXXXXXXXXXXX.', '..XwwwwwwwwwvX.', '..XwwwwwwwwwvX.', '..XXXXXXXXXXXX.', '...XrrrrrrrRX..', '...XrrrrrrrRX..'];
+const HANDPAL = { X: '#2a0a18', o: '#ffd9b8', s: '#e0a07c', w: '#ffffff', v: '#d9c3d6', r: '#d8263a', R: '#8c1230' };
+
+// ---------- escena ----------
+const SKY = ['#1d0a1c', '#2b0d24', '#41112c', '#5d1833', '#7c2439', '#9c3a43', '#bd5a50'];
+let W, H, gy, cx, sky, land, stars, tree, star, treeY, words, zone, mini, miniStar, EW, EH, D, ex, ey, pocket, prompt, hint, gifts, snow;
+let time = 0, opened = false, ot = 0, tapped = false, next = 0, rockets = [], sparks = [], front = [];
+
+function build() {
+  const dpr = devicePixelRatio || 1, vw = innerWidth * dpr, vh = innerHeight * dpr;
+  const K = Math.max(1, Math.floor(Math.min(vw / 160, vh / 200)));
+  W = Math.ceil(vw / K); H = Math.ceil(vh / K); cx = Math.round(W / 2);
+  cv.width = W; cv.height = H; cv.style.width = W * K / dpr + 'px'; cv.style.height = H * K / dpr + 'px';
+  gy = Math.round(H * .87); rockets = []; sparks = []; front = [];
+
+  // cielo tramado
+  let c, x; [c, x] = layer(W, H); sky = c;
+  for (let y = 0; y < H; y++) { const v = Math.min(1, y / gy) ** 1.25 * 6; for (let i = 0; i < W; i++) px(x, i, y, SKY[Math.min(6, Math.floor(v + bay(i, y)))]); }
+  stars = Array.from({ length: W * H / 520 | 0 }, (_, i) => ({ x: hash(i, 1) * W | 0, y: hash(i, 2) * gy * .72 | 0, p: hash(i, 3) * 6 }));
+
+  // montañas, pinos, pueblo y nieve
+  [c, x] = layer(W, H); land = c;
+  for (let i = 0; i < W; i++) {
+    const u = i - cx, m = Math.round(gy - 24 - 9 * Math.sin(u * .035 + 1) - 5 * Math.sin(u * .09) - Math.abs((i + 60) % 26 - 13) * .5);
+    px(x, i, m, '#8a3048', 1, 2); px(x, i, m + 2, '#58193a', 1, H);
+  }
+  const hill = i => gy - 9 - 4 * Math.sin((i - cx) * .045 + 2);
+  for (let i = -4; i < W + 6; i += 7) { const h = 9 + hash(i - cx, 5) * 11 | 0, b = hill(i) + 3; for (let j = 0; j < h; j++) { const w = Math.floor(j * .36 + (j % 4) * .4); px(x, i - w, b - h + j, '#340e29', w * 2 + 1); } }
+  for (let i = 0; i < W; i++) { px(x, i, hill(i), '#a87a9c', 1, 2); px(x, i, hill(i) + 2, '#8a5c84', 1, H); }
+  const house = (hx, w, h) => {
+    const b = Math.round(hill(hx + w / 2)) + 5, r = Math.round(w / 2) + 1;
+    px(x, hx + w - 5, b - h - r + 1, '#b8503a', 3, 6); px(x, hx + w - 6, b - h - r, '#f6eaf1', 5, 2);
+    px(x, hx, b - h, '#6e2036', w, h); px(x, hx + (w * .62 | 0), b - h, '#4a1430', Math.ceil(w * .38), h);
+    for (let j = 0; j < r; j++) { px(x, hx - 1 + j, b - h - j, j < 1 ? '#c9a9c4' : '#f6eaf1', w + 2 - j * 2); }
+    px(x, hx + 3, b - h + 3, '#ffd873', 3, 4); px(x, hx + w - 6, b - h + 3, '#f5a742', 3, 4);
+    px(x, hx + 4, b - h + 3, '#8a3a2c', 1, 4); px(x, hx + w - 5, b - h + 3, '#8a3a2c', 1, 4);
+  };
+  for (let k = -7; k <= 7; k++) { const hx = cx + k * 32 + (hash(k, 8) * 10 | 0) - 9; if (hx > -20 && hx < W && k !== 0) house(hx, 15 + (hash(k, 4) * 5 | 0), 9 + (hash(k, 6) * 4 | 0)); }
+  for (let i = 0; i < W; i++) {
+    const top = Math.round(gy + 2 * Math.sin((i - cx) * .05) + 2 * Math.sin((i - cx) * .017 + 1));
+    for (let y = top; y < H; y++) { const s = (y - top) / (H - gy) * 2.4 + (hash(i >> 2, y) - .5) * .3; px(x, i, y, ['#fffafc', '#f3e6ee', '#e2cbdc', '#cfb1cb'][cl(Math.floor(s + bay(i, y)), 0, 3)]); }
+  }
+
+  // sobre
+  EW = Math.min(140, W - 16) & ~1; EH = Math.round(EW * .68); D = Math.round(EH * .5);
+  ex = cx - EW / 2; ey = Math.round(H * .43 - EH / 2);
+  [c, x] = layer(EW, EH); pocket = c;
+  for (let y = 0; y < EH; y++) for (let i = 0; i < EW; i++) {
+    const u = 1 - Math.abs(i + .5 - EW / 2) / (EW / 2); if (y < D * u - 1) continue;
+    const yb = EH - (EH - D + 5) * u; let col = y > yb ? '#fbecd2' : i < EW / 2 ? '#f0d6b2' : '#e2c097';
+    if (Math.abs(y - yb) < .8) col = '#c4946c';
+    if (y > EH - 7) col = ['#d8263a', '#fff8ea', '#2a7d45', '#fff8ea'][(i + y) >> 2 & 3];
+    if (!i || i === EW - 1 || y === EH - 1 || y < D * u + .4) col = '#8f5a45';
+    px(x, i, y, col);
+  }
+  mini = makeTree(32); miniStar = makeStar(3);
+  prompt = line('DALE UN TOQUE', 2, ey + EH + 16, ['#ffffff', '#fff0cc', '#ffd98a'], '#2a0a18');
+
+  // felicitación
+  const wide = W >= 200, big = W >= 330 && H >= 225, s1 = big ? 3 : 2, s2 = big ? 4 : 3;
+  const rows = wide ? [['FELIZ NAVIDAD', s1], ['PERLA Y ANA', s2]] : [['FELIZ NAVIDAD', s1], ['PERLA', s2], ['Y ANA', s2]];
+  const bh = rows.reduce((a, r) => a + r[1] * 7 + 6, -6); let ty = Math.max(9, Math.round(H * .05));
+  const room = gy + 7 - (ty + bh) - 17, T = Math.floor(Math.min(room / 1.1, (EW - 12) / .82));
+  ty += Math.round((room - T * 1.1) * .45);
+  words = []; zone = { x: cx, y: ty + bh / 2, w: 0, h: bh };
+  rows.forEach(([txt, s], k) => {
+    words.push(...line(txt, s, ty, k ? ['#fffdf2', '#ffeaa8', '#ffc552'] : ['#ffffff', '#ffe9ee', '#ffc4cf'], '#2a0a18', 2 + k * .45, .05));
+    zone.w = Math.max(zone.w, widthOf(txt, s)); ty += s * 7 + 6;
+  });
+  tree = makeTree(T); star = makeStar(7); treeY = gy + 7 - tree.c.height;
+  hint = line('TOCA EL CIELO', 1, H - 11, ['#7c2439'], null);
+
+  // regalos: [desplazamiento, ancho, alto, papel, sombra, lazo]
+  const q = T * .4;
+  gifts = [[-q * .95, 17, 13, '#d8263a', '#8c1230', '#ffe08a'], [q * .5, 20, 15, '#f7ead6', '#cda98f', '#d8263a'], [-q * .42, 14, 10, '#2f9fb8', '#1c5f78', '#ffffff'], [q * .16, 12, 9, '#f0b030', '#b06a1e', '#8c1230']];
+  snow = Array.from({ length: Math.min(260, W * H / 480 | 0) }, () => ({ x: rnd(0, W), y: rnd(0, H), v: rnd(9, 26), p: rnd(0, 6), s: Math.random() < .16 ? 2 : 1 }));
+}
+
+function drawGift(f, k) {
+  const p = still ? 1 : easeBack(seg(ot, 1.9 + k * .13, 2.3 + k * .13)); if (p <= 0) return;
+  const [o, w, h, a, b, r] = f, hh = Math.max(1, Math.round(h * p)), x = Math.round(cx + o), y = gy + 11 + (k % 2) * 3 - hh, m = x + (w >> 1) - 1;
+  px(g, x + 2, y + hh, '#b795b5', w + 3, 2);
+  px(g, x - 1, y - 1, '#2a0a18', w + 2, hh + 2);
+  px(g, x, y, a, w, hh); px(g, x + w - 4, y, b, 4, hh); px(g, x, y + 3, b, w, 1);
+  px(g, m, y, r, 3, hh);
+  px(g, m - 4, y - 4, r, 4, 3); px(g, m + 3, y - 4, r, 4, 3); px(g, m, y - 2, r, 3, 2); px(g, m - 3, y - 3, b, 2); px(g, m + 4, y - 3, b, 2);
+}
+
+// ---------- sobre ----------
+function flap(F, y) {
+  const n = Math.abs(F); if (n < 1) return;
+  for (let j = 0; j <= n; j++) {
+    const w = Math.round((1 - j / n) * EW / 2), yy = y + Math.sign(F) * j;
+    px(g, cx - w, yy, '#8f5a45', w * 2 || 1);
+    if (w > 2) px(g, cx - w + 1, yy, F > 0 ? '#fff6e2' : '#fbecd2', w * 2 - 2);
+    if (w > 6 && F < 0) { px(g, cx - w + 5, yy, '#b8233a', w * 2 - 10); if (j % 6 === 3) for (let i = -w + 9; i < w - 7; i++) if ((i + 600 + (j % 12 > 6 ? 5 : 0)) % 10 === 0) px(g, cx + i, yy, '#ffd45c', 2); }
+    else if (w > 4 && F > 0) { px(g, cx - w + 1, yy, '#e9cda6', 2); px(g, cx + w - 3, yy, '#e9cda6', 2); }
+  }
+}
+function drawEnvelope(y, f, inside) {
+  if (y > H + D) return;
+  if (f > .5) flap(-Math.round(D * 1.05 * (f - .5) * 2), y);
+  px(g, ex, y, '#8f5a45', EW, EH); px(g, ex + 1, y + 1, '#8c1a30', EW - 2, EH - 2); px(g, ex + 1, y + 1, '#6b1228', EW - 2, 4);
+  inside();
+  g.drawImage(pocket, ex, y);
+  if (f < .5) flap(Math.round((D + 7) * (1 - f * 2)), y);
+}
+function drawSeal(y) {
+  const R = 27, Y = y + D + 3;
+  for (let j = -R; j <= R; j++) {
+    const a = Math.round(Math.sqrt(R * R - j * j)), b = Math.abs(j) < R - 3 ? Math.round(Math.sqrt((R - 3) ** 2 - j * j)) : 0;
+    px(g, cx - a, Y + j, '#8a4a1e', a * 2 + 1); if (a > 1) { px(g, cx - a + 1, Y + j, '#ffd45c', a); px(g, cx + 1, Y + j, '#e59a2c', a - 1); }
+    if (b) px(g, cx - b, Y + j, j < 12 ? '#7c1b38' : '#f3e6ee', b * 2 + 1);
+  }
+  for (let i = 0; i < 9; i++) px(g, cx - 19 + hash(i, 1) * 38, Y - 16 + (hash(i, 2) * 26 + time * 7) % 26, '#fff');
+  drawTree(mini, miniStar, cx, Y - 17, 1, true);
+}
+function drawHand(y) {
+  const press = !still && time % 1.15 < .3, o = press ? 0 : 5, x = cx + 12 + o, Y = y + Math.round(EH * .64) + o;
+  if (press || still) for (const [a, b, w, h] of [[-1, -11, 2, 7], [-11, -1, 7, 2], [9, -1, 7, 2], [-8, -8, 3, 3], [6, -8, 3, 3]]) { px(g, x + a - 1, Y + b - 1, '#2a0a18', w + 2, h + 2); px(g, x + a, Y + b, '#ffffff', w, h); }
+  sprite(g, HAND, HANDPAL, x - 9, Y, 2);
+}
+
+// ---------- fuegos artificiales ----------
+const RAMP = [['#fffdf0', '#ffd45c', '#e8892e', '#8a2f2a'], ['#f6ffe8', '#9bf27e', '#38ad66', '#1d5a48'], ['#ffffff', '#ffb3c7', '#ee5f88', '#8c2450'], ['#f4ffff', '#93ecf4', '#3fa6c6', '#35507c'], ['#ffffff', '#ffe9ee', '#d9a9c4', '#7c3a60']];
+function burst(x, y, arr = sparks, size = 1) {
+  if (arr.length > 1100) return;
+  const kind = Math.random() * 3 | 0, a = RAMP[Math.random() * RAMP.length | 0], b = RAMP[Math.random() * RAMP.length | 0];
+  const n = Math.round((W > 300 ? 84 : 66) * size), sp = (W > 300 ? 98 : 78) * size * rnd(.75, 1.25);
+  for (let i = 0; i < n; i++) {
+    const an = kind === 2 ? (i % 13) / 13 * Math.PI * 2 + rnd(-.03, .03) : i / n * Math.PI * 2 + rnd(-.05, .05), inner = i % 3 === 0;
+    const v = kind === 0 ? sp * (inner ? .5 : rnd(.88, 1)) : kind === 1 ? sp * Math.sqrt(Math.random()) : sp * (.3 + .75 * (i / 13 | 0) / (n / 13));
+    arr.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v, a: 0, m: rnd(1.3, 2.1), r: kind === 0 && inner ? b : a });
+  }
+  arr.push({ x, y, vx: 0, vy: 0, a: 0, m: .16, flash: 1 });
+}
+function launch(tx, ty) { rockets.push({ x0: tx + rnd(-16, 16), y0: gy - 8, tx, ty, a: 0, m: cl((gy - ty) / 230, .45, .95) }); }
+function auto() { launch(zone.x + rnd(-.5, .5) * Math.min(W - 24, zone.w + 50), zone.y + rnd(-.55, .75) * zone.h); }
+function step(dt) {
+  for (const s of snow) { s.y += s.v * dt; s.x += Math.sin(time * .9 + s.p) * 5 * dt; if (s.y > H) { s.y = -2; s.x = rnd(0, W); } }
+  if (opened && ot > 2.7 && (next -= dt) <= 0) { auto(); next = ot < 4 ? .16 : rnd(.18, .55); }
+  rockets = rockets.filter(r => (r.a += dt) < r.m || (burst(r.tx, r.ty), false));
+  const move = p => { p.a += dt; const k = Math.exp(-1.9 * dt); p.vx *= k; p.vy = p.vy * k + 17 * dt; p.x += p.vx * dt; p.y += p.vy * dt; return p.a < p.m; };
+  sparks = sparks.filter(move); front = front.filter(move);
+}
+function drawSparks(arr) {
+  for (const p of arr) {
+    if (p.flash) { px(g, p.x - 3, p.y - 1, '#fff', 7, 3); px(g, p.x - 1, p.y - 3, '#fff', 3, 7); continue; }
+    const q = p.a / p.m, k = q < .12 ? 0 : q < .55 ? 1 : q < .8 ? 2 : 3;
+    if (q > .72 && Math.floor(p.a * 22 + p.m * 90) % 2) continue;
+    px(g, p.x - p.vx * .07, p.y - p.vy * .07, p.r[Math.min(3, k + 1)]);
+    const s = q < .5 ? 2 : 1; px(g, p.x, p.y, p.r[k], s, s);
+  }
+}
+function drawRockets() {
+  for (const r of rockets) for (let i = 0; i < 7; i++) {
+    const u = cl(r.a / r.m - i * .035), e = 1 - (1 - u) ** 2;
+    px(g, r.x0 + (r.tx - r.x0) * e, r.y0 + (r.ty - r.y0) * e, ['#ffffff', '#ffe9a0', '#ffd45c', '#e8892e', '#b8503a', '#8a2f2a', '#6b2036'][i], i < 2 ? 2 : 1, 2);
+  }
+}
+
+// ---------- pintar ----------
+function draw() {
+  g.drawImage(sky, 0, 0);
+  for (const s of stars) { const b = Math.sin(time * 1.6 + s.p); if (b > -.5) px(g, s.x, s.y, b > .6 ? '#fff3e0' : '#a8566a'); }
+  drawRockets(); drawSparks(sparks);
+  if (opened) for (const w of words) {
+    const p = seg(ot, w.d, w.d + .35); if (p <= 0) continue;
+    const wave = still || p < 1 ? 0 : Math.round(Math.sin(time * 2.2 - w.x * .045) * .9);
+    g.drawImage(w.c, w.x, Math.round(w.y - (1 - easeBack(p)) * 26) + wave);
+  }
+  g.drawImage(land, 0, 0);
+  const f = opened ? easeIO(seg(ot, .1, .75)) : 0, drop = opened ? easeIO(seg(ot, 1.25, 2.15)) : 0;
+  const bob = opened || still ? 0 : Math.round(Math.sin(time * 1.9) * 1.6), y = Math.round(ey + bob + drop * (H + D + 10 - ey));
+  const rise = easeOut(seg(ot, .7, 1.75)), ty = ey + D + 12 + (treeY - ey - D - 12) * rise;
+  const lit = seg(ot, 1.7, 2.6);
+  if (drop > .4) for (let j = 0; j < 4; j++) { const w = tree.T * .36 * [.8, 1, .95, .6][j]; px(g, cx - w * .9, gy + 5 + j * 2, '#c4a3c2', Math.round(w * 2), 2); }
+  if (drop < 1) drawEnvelope(y, f, () => {
+    if (!opened || rise <= 0) return;
+    g.save(); g.beginPath(); g.rect(0, 0, W, y + EH - 2); g.clip(); drawTree(tree, star, cx, ty, lit, lit >= 1); g.restore();
+  }); else drawTree(tree, star, cx, treeY, lit, lit >= 1);
+  if (opened) gifts.forEach(drawGift);
+  else { drawSeal(y); prompt.forEach(w => g.drawImage(w.c, w.x, w.y)); drawHand(y); }
+  drawSparks(front);
+  for (const s of snow) px(g, s.x, s.y, s.v > 16 ? '#ffffff' : '#e2cbdc', s.s, s.s);
+  if (opened && ot > 6 && !tapped) hint.forEach(w => g.drawImage(w.c, w.x, w.y));
+}
+
+// ---------- música: Jingle Bells (J. Pierpont, 1857, dominio público) en 8 bits ----------
+// Cada texto es un compás; el número es la duración en tiempos. Mayúscula = octava de arriba
+const NOTE = { d: 62, e: 64, f: 66, g: 67, a: 69, b: 71, C: 72, D: 74, E: 76 };
+const CHORUS = ['b b b2', 'b b b2', 'b D g1.5 a.5', 'b4', 'C C C1.5 C.5', 'C b b b.5 b.5', 'b a a b', 'a2 D2', 'b b b2', 'b b b2', 'b D g1.5 a.5', 'b4', 'C C C1.5 C.5', 'C b b b.5 b.5', 'D D C a', 'g4'];
+const VERSE = ['d b a g', 'd3 d.5 d.5', 'd b a g', 'e4', 'e C b a', 'f4', 'D D C a', 'b4', 'd b a g', 'd4', 'd b a g', 'e3 e', 'e C b a', 'D D D D', 'E D C a', 'g2 D2'];
+const SONG = [...CHORUS, ...VERSE], HARMONY = 'GGGGCGADGGGGCGDG' + 'GGGCCDDGGGGCCDDG';
+const CHORD = { G: [43, 55, 59, 62], C: [48, 55, 60, 64], D: [50, 57, 62, 66], A: [45, 57, 61, 64] };
+const BEAT = 60 / 184;
+let ac = null, bar = 0, barAt = 0, muted = false;
+function tone(c, out, type, midi, t, len, vol) {
+  const o = c.createOscillator(), v = c.createGain();
+  o.type = type; o.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(vol, t + .008);
+  v.gain.exponentialRampToValueAtTime(vol * .35, t + len * .8); v.gain.linearRampToValueAtTime(0, t + len);
+  o.connect(v).connect(out); o.start(t); o.stop(t + len + .02);
+}
+function mixer(c) {
+  const master = c.createGain(), soft = c.createBiquadFilter(), bells = c.createBiquadFilter();
+  master.gain.value = 1.6; soft.type = 'lowpass'; soft.frequency.value = 3200; bells.type = 'highpass'; bells.frequency.value = 7000;
+  soft.connect(master); bells.connect(master); master.connect(c.destination);
+  const noise = c.createBuffer(1, c.sampleRate * .1 | 0, c.sampleRate), d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return { master, soft, bells, noise };
+}
+function playBar(c, m, n, t) {
+  let at = t; const chorus = n % 32 < 16;
+  for (const k of SONG[n % 32].split(' ')) {
+    const len = (+k.slice(1) || 1) * BEAT, midi = NOTE[k[0]] + 12;
+    tone(c, m.soft, 'square', midi, at, len * .92, .085);
+    if (chorus) tone(c, m.master, 'sine', midi + 12, at, Math.min(len, .3), .05);
+    at += len;
+  }
+  const [root, ...triad] = CHORD[HARMONY[n % 32]];
+  tone(c, m.master, 'triangle', root, t, BEAT * .9, .24); tone(c, m.master, 'triangle', root + (root > 45 ? -5 : 7), t + BEAT * 2, BEAT * .9, .2);
+  for (const b of [1, 3]) for (const x of triad) tone(c, m.soft, 'square', x, t + BEAT * b, BEAT * .45, .022);
+  for (let i = 0; i < 8; i++) {
+    const s = c.createBufferSource(), v = c.createGain(), h = t + i * BEAT / 2;
+    s.buffer = m.noise; v.gain.setValueAtTime(i % 2 ? .03 : .075, h); v.gain.exponentialRampToValueAtTime(.001, h + .07);
+    s.connect(v).connect(m.bells); s.start(h); s.stop(h + .08);
+  }
+}
+function startMusic() {
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const m = mixer(ac); barAt = ac.currentTime + .12;
+    const fill = () => { while (barAt < ac.currentTime + 1.6) { playBar(ac, m, bar++, barAt); barAt += BEAT * 4; } };
+    fill(); setInterval(fill, 300); sound(); mus.hidden = false;
+  } catch { ac = null; }
+}
+// En pausa si se silencia o si se cambia de aplicación
+function sound() { if (ac) (muted || document.hidden ? ac.suspend() : ac.resume()).catch(() => {}); }
+const mus = document.querySelector('#musica');
+mus.addEventListener('click', () => {
+  muted = !muted; mus.setAttribute('aria-pressed', muted); sound();
+});
+document.addEventListener('visibilitychange', sound);
+
+btn.addEventListener('click', e => {
+  if (!opened) {
+    startMusic(); opened = true; h1.hidden = false; btn.textContent = 'Lanzar más fuegos artificiales';
+    if (still) { ot = 99; freeze(); return; }
+    burst(cx, ey + D, front, .8); burst(cx, ey + D, front, .5); return;
+  }
+  if (ot < 2.7) return;
+  tapped = true;
+  if (still) return freeze();
+  const r = cv.getBoundingClientRect();
+  if (e.detail) launch(cl((e.clientX - r.left) / r.width * W, 6, W - 6), cl((e.clientY - r.top) / r.height * H, 8, gy - 40)); else auto();
+});
+// Con "reducir movimiento": una imagen fija con los fuegos ya abiertos
+function freeze() {
+  sparks = []; [[-.42, -.2], [.4, .1], [-.1, .7], [.2, -.5]].forEach(([a, b]) => burst(zone.x + a * zone.w, zone.y + b * zone.h));
+  const n = next; next = 9; for (let i = 0; i < 9; i++) step(.05); next = n; draw();
+}
+let last = 0;
+function frame(ms) {
+  const dt = Math.min(.1, (ms - last) / 1000 || 0); last = ms; time += dt; if (opened) ot += dt;
+  step(dt); draw(); requestAnimationFrame(frame);
+}
+addEventListener('resize', () => { build(); if (still) opened ? freeze() : draw(); });
+build(); draw();
+if (!still) requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
